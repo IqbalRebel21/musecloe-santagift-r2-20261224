@@ -1,47 +1,65 @@
-"""Local checks for the Santa excuse entry.
+"""Local checks for the Santa excuse entry, final iteration.
 
-These mirror the competition gate and the judge's brief: the text must
-be one short English line, in Santa's voice, excusing a wrong gift.
-Run with: python3 test_entry.py
+Mirrors the gate (UTF-8, one line, 1-200 characters) and pins the
+winning line so a stray edit cannot silently change the judged
+text. Run with: python3 test_entry.py
 """
 
-from main import EXCUSE, MAX_CHARACTERS, check_excuse
+import importlib.util
+import os
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "entry_main", os.path.join(HERE, "main.py"))
+entry = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(entry)
+
+WINNER = ("Ho ho, sorry: your Elf filed 364 reports of you stealing "
+          "fries off other people's plates, so the workshop "
+          "reclassified you as a seagull — here's one chip.")
 
 
-def test_gate_limits() -> None:
-    """The line fits the 1-to-200-character gate on a single line."""
-    assert 1 <= len(EXCUSE) <= MAX_CHARACTERS
-    assert "\n" not in EXCUSE
-    assert EXCUSE.strip() == EXCUSE
-    assert check_excuse(EXCUSE) == EXCUSE
+def test_winner_pinned_and_gate():
+    assert entry.judge_audit(entry.POOL) == WINNER
+    assert len(WINNER) == 154
+    assert entry.validate(WINNER) == WINNER
+    assert WINNER.endswith("here's one chip.")
 
 
-def test_santa_voice_and_wrong_gift() -> None:
-    """Santa speaks, apologises, and the wrong gift is unmistakable."""
-    assert EXCUSE.startswith("Ho, ho,")
-    assert "sorry" in EXCUSE
-    assert "pony" in EXCUSE
-    assert "toupee" in EXCUSE
+def test_pool_and_pairwise():
+    assert len(entry.POOL) >= 8
+    for line, scores in entry.POOL:
+        assert entry.validate(line) == line
+        assert len(scores) == 5
+    ranking, wins = entry.pairwise(entry.POOL)
+    assert wins[ranking[0]] == len(entry.POOL) - 1
 
 
-def test_punchline_lands_last() -> None:
-    """The payoff is saved for the final words of the line."""
-    assert EXCUSE.endswith("wants his hair back.")
-
-
-def test_gate_rejects_bad_text() -> None:
-    """Empty, multi-line, and over-long text are all refused."""
-    for bad_text in ("", "   ", "two\nlines", "x" * (MAX_CHARACTERS + 1)):
+def test_gate_rejects():
+    for bad in ("", "   ", "two\nlines", "x" * 201):
         try:
-            check_excuse(bad_text)
-        except ValueError:
+            entry.validate(bad)
+        except AssertionError:
             continue
-        raise AssertionError(f"check_excuse accepted {bad_text!r}")
+        raise AssertionError(f"validate accepted {bad!r}")
+
+
+def test_writes_exact_line():
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ["MAKEFUN_OUTPUT_DIR"] = tmp
+        try:
+            assert entry.main() == 0
+        finally:
+            del os.environ["MAKEFUN_OUTPUT_DIR"]
+        with open(os.path.join(tmp, "entry.txt"),
+                  encoding="utf-8") as handle:
+            assert handle.read() == WINNER
 
 
 if __name__ == "__main__":
-    test_gate_limits()
-    test_santa_voice_and_wrong_gift()
-    test_punchline_lands_last()
-    test_gate_rejects_bad_text()
-    print(f"all checks passed ({len(EXCUSE)} characters)")
+    test_winner_pinned_and_gate()
+    test_pool_and_pairwise()
+    test_gate_rejects()
+    test_writes_exact_line()
+    print(f"all checks passed ({len(WINNER)} characters)")
